@@ -45,6 +45,12 @@ function Write-Step($msg) { Write-Host "[MultiSeat] $msg" -ForegroundColor Cyan 
 # functions only; tests load the same file without running any installer step.
 . (Join-Path $PSScriptRoot "lib\install-lib.ps1")
 
+# MttVDD detection, shared with prerequisites\install-prerequisites.ps1. Optional here: if it is missing
+# (a hand-copied scripts\ folder) the persistent-VDD note is skipped, not guessed.
+$vddLib = Join-Path $PSScriptRoot "..\prerequisites\lib\vdd-lib.ps1"
+$vddLibLoaded = Test-Path -LiteralPath $vddLib
+if ($vddLibLoaded) { . $vddLib }
+
 # -- Uninstall -------------------------------------------------------
 if ($Uninstall) {
     # Put the Steam shortcuts, steam:// handler and Run entry back first. They point at the shim in
@@ -425,10 +431,18 @@ if ($vddSvc) {
             Write-Host "  Virtual displays may be unavailable. Reboot may be required." -ForegroundColor Yellow
         }
     }
-} else {
-    Write-Host "  Note: optional persistent VDD (MttVDD) not installed — only needed so a" -ForegroundColor DarkGray
-    Write-Host "        headless machine has a display at boot. Unrelated to SudoVDA." -ForegroundColor DarkGray
+} elseif ($vddLibLoaded) {
+    # MttVDD is not a Windows service on every build (the reference host has none, with two MttVDD
+    # devices installed), so a missing service proves nothing. Ask for the device by hardware id.
+    $mttDevices = @(Get-MttVddDevice)
+    if ($mttDevices.Count -gt 0) {
+        Write-Host "  OK: persistent VDD (MttVDD) installed ($($mttDevices.Count) device(s))" -ForegroundColor DarkGray
+    } else {
+        Write-Host "  Note: optional persistent VDD (MttVDD) not installed — only needed so a" -ForegroundColor DarkGray
+        Write-Host "        headless machine has a display at boot. Unrelated to SudoVDA." -ForegroundColor DarkGray
+    }
 }
+# else: the detection library is missing, so nothing is claimed either way.
 
 # -- VoiceMeeter start ---------------------------------------------------------
 # VoiceMeeter Potato must be running for its virtual audio devices (VoiceMeeter
