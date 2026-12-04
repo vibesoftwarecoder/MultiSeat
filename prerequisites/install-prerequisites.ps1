@@ -1214,17 +1214,17 @@ if ((Test-Path $apolloPath) -and (Test-Path $apolloAssetsSeed)) {
 # ----------------------------------------------------------------
 Write-Step "Persistent Virtual Display Driver (MttVDD — for headless boot)"
 
+# Detection is by HARDWARE ID (Root\MttVDD) and lives in lib\vdd-lib.ps1, shared with install-service.ps1
+# and unit-tested. The old name pattern also matched the Amyuni and Sunshine virtual display drivers, so
+# this step could report "Already installed" with MttVDD missing.
+. (Join-Path $ScriptDir 'lib\vdd-lib.ps1')
+
 function Test-PersistentVddInstalled {
-    return [bool](Get-PnpDevice -ErrorAction SilentlyContinue |
-        Where-Object { $_.FriendlyName -match "VDD|Virtual Display|MTT" } |
-        Where-Object { $_.FriendlyName -notmatch "SudoMaker" })
+    return (Test-MttVddInstalled)
 }
 
 if (Test-PersistentVddInstalled) {
-    $dev = (Get-PnpDevice -ErrorAction SilentlyContinue |
-        Where-Object { $_.FriendlyName -match "VDD|Virtual Display|MTT" } |
-        Where-Object { $_.FriendlyName -notmatch "SudoMaker" } |
-        Select-Object -First 1).FriendlyName
+    $dev = (Get-MttVddDevice | Select-Object -First 1).FriendlyName
     Write-OK "Already installed ($dev)"
 } else {
     $setup = Get-ChildItem $ScriptDir | Where-Object { $_.Name -match "Virtual\.Display\.Driver.*\.exe|^VDD.*\.exe$" } |
