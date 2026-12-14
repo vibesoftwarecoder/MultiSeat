@@ -212,6 +212,55 @@ public sealed class SteamStrandedLaunchRelayTests
         Assert.Equal(RelayOutcome.Failed, await Relay(Isolated(10, 1)).RelayAsync(CancellationToken.None));
         Assert.False(_cleared);
     }
+
+    [Fact]
+    public async Task ALineThatWasDeclinedIsNotRunLaterOnAnUnrelatedWrite()
+    {
+        // Two isolated Steams and no plain one to name the account: declined, and the line stays in the key.
+        var relay = Relay(Isolated(10, 1), Isolated(20, 5));
+        Assert.Equal(RelayOutcome.Unattributed, await relay.RelayAsync(CancellationToken.None));
+
+        // Something else in Steam's key changes and wakes the watch. The old line must not be acted on,
+        // even once an account could be named.
+        relay.Processes = () => [Isolated(10, 1)];
+        Assert.Equal(RelayOutcome.Unchanged, await relay.RelayAsync(CancellationToken.None));
+        Assert.Empty(_runs);
+        Assert.False(_cleared);
+    }
+
+    [Fact]
+    public async Task TheSameLineWrittenAgainIsActedOnWhenAPlainSteamHasJustRun()
+    {
+        var relay = Relay(Isolated(10, 1), Isolated(20, 5));
+        Assert.Equal(RelayOutcome.Unattributed, await relay.RelayAsync(CancellationToken.None));
+
+        // The same game launched again: a plain steam.exe is alive in session 5 and writes the same text.
+        relay.Processes = () => [Isolated(10, 1), Isolated(20, 5), Stub(30, 5)];
+        Assert.Equal(RelayOutcome.Relayed, await relay.RelayAsync(CancellationToken.None));
+        Assert.Equal(5u, Assert.Single(_runs).Session);
+    }
+
+    [Fact]
+    public async Task ALineAlreadyThereWhenTheWatchBeganIsNotRunOnTheFirstUnrelatedWrite()
+    {
+        var relay = Relay(Isolated(10, 1));
+
+        // No plain steam.exe has run and the value is the one the watch saw when it began.
+        relay.SeenAtStart(Command);
+        Assert.Equal(RelayOutcome.Unchanged, await relay.RelayAsync(CancellationToken.None));
+        Assert.Empty(_runs);
+    }
+
+    [Fact]
+    public async Task ANewLineAfterOneWasRelayedAndClearedIsRunAgain()
+    {
+        var relay = Relay(Isolated(10, 1));
+        Assert.Equal(RelayOutcome.Relayed, await relay.RelayAsync(CancellationToken.None));
+
+        _pending = Command;   // the same text written again after our clearing
+        Assert.Equal(RelayOutcome.Relayed, await relay.RelayAsync(CancellationToken.None));
+        Assert.Equal(2, _runs.Count);
+    }
 }
 
 /// <summary>The real change notification, on a key of the test's own under HKCU. Steam's key is never touched.</summary>
@@ -273,6 +322,22 @@ public sealed class SteamStrandedLaunchRelayWatchTests : IDisposable
 
             _key.SetValue("TempAppCmdLine", Command);   // the same line again is a new launch
             Assert.True(await WaitFor(() => { lock (runs) return runs.Count == 2; }));
+
+            // A line that is declined stays in the key. Steam writes many other values there, and one of those
+            // must not make the relay run the old line. Two isolated Steams and no plain one: nobody to name.
+            relay.Processes = () =>
+            [
+                new SteamProcessInfo(10, 1, @"C:\Steam\steam.exe", DateTime.UtcNow.AddMinutes(-9), true),
+                new SteamProcessInfo(11, 5, @"C:\Steam\steam.exe", DateTime.UtcNow.AddMinutes(-9), true),
+            ];
+            _key.SetValue("TempAppCmdLine", Command);   // declined: the account is ambiguous
+            await Task.Delay(500);
+            lock (runs) Assert.Equal(2, runs.Count);
+            relay.Processes = () => [new SteamProcessInfo(10, 1, @"C:\Steam\steam.exe", DateTime.UtcNow.AddMinutes(-9), true)];
+            _key.SetValue("ActiveUser", 12345);          // an unrelated write wakes the watch
+            await Task.Delay(700);
+            lock (runs) Assert.Equal(2, runs.Count);
+            Assert.Equal(Command, _key.GetValue("TempAppCmdLine") as string);   // still there, untouched
         }
         finally
         {

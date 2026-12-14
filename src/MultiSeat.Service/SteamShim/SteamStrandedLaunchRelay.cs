@@ -15,6 +15,8 @@ internal enum RelayOutcome
     NothingToRelay,
     /// <summary>The command is not a plain <c>steam.exe</c> command line, so it was left alone.</summary>
     NotACommand,
+    /// <summary>The value is the one already dealt with, and no plain <c>steam.exe</c> has just run: a write to some other value woke the watch.</summary>
+    Unchanged,
     /// <summary>A plain Steam has been running for a while and takes its own commands.</summary>
     LeftToPlainSteam,
     /// <summary>No single account could be named as the one that asked.</summary>
@@ -92,6 +94,12 @@ public sealed partial class SteamStrandedLaunchRelay : BackgroundService
 
     private readonly ILogger<SteamStrandedLaunchRelay> _logger;
     private readonly MultiSeatOptions _options;
+
+    // What TempAppCmdLine held the last time the relay looked. Steam's key holds many values and any write
+    // to any of them wakes the watch, so a command is acted on only when it is new, or when a plain steam.exe
+    // has just run (the same line written again). A line that was declined or failed stays in the key and
+    // must not be run later, on an unrelated write.
+    private string? _lastSeen;
 
     public SteamStrandedLaunchRelay(
         ILogger<SteamStrandedLaunchRelay> logger,
@@ -184,7 +192,8 @@ public sealed partial class SteamStrandedLaunchRelay : BackgroundService
             if (status != 0) throw new InvalidOperationException($"RegNotifyChangeKeyValue failed: {status}");
 
             // The first pass only arms the watch: a value already there is from before we started.
-            if (!first) await RelayAsync(ct).ConfigureAwait(false);
+            if (first) _lastSeen = SafeRead();
+            else await RelayAsync(ct).ConfigureAwait(false);
             first = false;
 
             await Task.Run(() => WaitHandle.WaitAny([changed, ct.WaitHandle]), CancellationToken.None).ConfigureAwait(false);
@@ -202,6 +211,8 @@ public sealed partial class SteamStrandedLaunchRelay : BackgroundService
             return RelayOutcome.NothingToRelay;
         }
 
+        var isNew = !string.Equals(raw, _lastSeen, StringComparison.Ordinal);
+        _lastSeen = raw;
         if (string.IsNullOrWhiteSpace(raw)) return RelayOutcome.NothingToRelay;   // we cleared it ourselves, or Steam did
         if (!StrandedSteamCommand.TryParse(raw, out var exePath, out var tail))
         {
@@ -211,6 +222,13 @@ public sealed partial class SteamStrandedLaunchRelay : BackgroundService
 
         var steams = Processes().ToList();
         var now = DateTime.UtcNow;
+
+        // The same line as last time is old unless a plain steam.exe has just run to write it again.
+        if (!isNew && !steams.Any(s => s.HasHook == false && now - s.StartedUtc < Settle))
+        {
+            _logger.LogDebug("Steam's pending command has not changed and no plain steam.exe has just run, so it was left alone.");
+            return RelayOutcome.Unchanged;
+        }
 
         // A plain Steam that has been up for a while is a master with its own account's commands.
         if (steams.Any(s => s.HasHook == false && now - s.StartedUtc >= Settle))
@@ -275,13 +293,22 @@ public sealed partial class SteamStrandedLaunchRelay : BackgroundService
             return RelayOutcome.Failed;
         }
 
-        try { ClearCommand(); }
+        try { ClearCommand(); _lastSeen = string.Empty; }
         catch (Exception ex) { _logger.LogDebug(ex, "Could not clear Steam's pending command after relaying it."); }
 
         _logger.LogInformation(
             "A plain steam.exe could not reach the isolated Steam, so its command '{Command}' was handed over in session {Session} (issue #150).",
             tail, session);
         return RelayOutcome.Relayed;
+    }
+
+    /// <summary>Tests: what the first pass of the watch recorded as already there.</summary>
+    internal void SeenAtStart(string? value) => _lastSeen = value;
+
+    private string? SafeRead()
+    {
+        try { return ReadCommand(); }
+        catch { return null; }
     }
 
     private static RegistryKey? OpenSteamKey()
