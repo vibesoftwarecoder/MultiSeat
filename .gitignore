@@ -81,3 +81,7 @@ scratchpad/
 # Accidentally created scratch files - shell redirection mistakes, not deliberate output
 null
 queryex
+
+# Native desktop UI build output and portable package.
+native-ui/build/
+dist/

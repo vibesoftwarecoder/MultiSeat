@@ -69,6 +69,22 @@ The installer refuses a zip that is missing the service, the dashboard or the bu
 it checks that **before** touching an existing install — so a bad download cannot leave you with a
 half-installed host.
 
+### Portable desktop app (native UI)
+
+There is also a portable Windows desktop app: a native Win32 UI that starts the backend for you and
+mirrors the dashboard (seats, accounts, input, system, install, settings) without a browser.
+
+```powershell
+# Build the portable package (downloads the self-contained service once, cached)
+.\scripts\build-portable.ps1
+# Output: dist\MultiSeat-Portable\ and dist\MultiSeat-Portable.zip
+```
+
+Unzip `dist\MultiSeat-Portable.zip` anywhere and run `MultiSeat.App.exe`. It needs no .NET SDK or
+runtime on the target: `service\` carries the self-contained backend, and the app starts it (with
+elevation) when the installed service is not present. The native app lives in `native-ui\` and is
+built with CMake + MSVC (C++17, Win32, no WebView).
+
 Build from source instead if you are developing MultiSeat, or want a build of a commit that has no
 release. That is what the rest of this section covers.
 
