@@ -93,9 +93,45 @@ the service logs an Error and leaves every shortcut and registry value alone.
 
 ## What it does not cover
 
-Anything that runs `steam.exe` by its path. `UnisolatedSteamWatch` logs a Warning, once per process,
-for a `steam.exe` without the hook (judged after 8 s, so a Steam still being started is not
-reported). It only reports; it never ends a process.
+Anything that runs `steam.exe` by its path. Such a Steam is not isolated, and nothing makes it so.
+`UnisolatedSteamWatch` logs a Warning, once per process, for a `steam.exe` without the hook (judged
+after 8 s, so a Steam still being started is not reported). It only reports; it never ends a process.
+
+The one case that is handled is a launch that would otherwise be lost, below.
+
+## A launch by path that would be lost (issue #150)
+
+A launcher such as Playnite starts a game with `steam.exe -silent "steam://rungameid/<id>"`, run by
+path, so it never meets the shim. Measured on 2026-12-14 with an isolated console Steam running:
+
+- That `steam.exe` has no hook. It reads `SteamPID` from `HKLM`, where isolation keeps it at 0, so it
+  finds no Steam. It writes its command line to `TempAppCmdLine` under `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`
+  and exits in under 3 s. The isolated Steam reads its own account's key, so no one ever picks the
+  command up and the game does not start.
+- Sent through the shim, as a `steam://` link, the same game started in seconds.
+- Taking the stranded command out of `TempAppCmdLine` and running it through
+  `MultiSeat.SteamLauncher.exe --steam <steam.exe> --forward -- <command>` also started the game.
+
+`SteamStrandedLaunchRelay` does that hand-over. It waits for `TempAppCmdLine` to change, then:
+
+1. Reads the line. It must be a `steam.exe` line with arguments, printable, and at most 2048 characters
+   long. Anything else is left alone.
+2. Leaves it if a plain Steam has been up for 8 s or more: that is a master that takes its own commands.
+3. Names the account. The plain `steam.exe` that wrote the line is usually still alive for a moment, and
+   its session is the account. If it has already gone, the account is the one that has an isolated Steam,
+   but only if there is exactly one. With several, or none, it logs a Warning and relays nothing, because
+   a guess would start a game in someone else's account.
+4. Requires an isolated Steam in that session. A forward with nothing to forward to starts a client
+   without isolation (`docs/steam-isolation.md`), so with none it logs a Warning and relays nothing.
+5. Runs `MultiSeat.SteamLauncher.exe --steam <that Steam's steam.exe> --forward -- <the arguments>` in that
+   session with that user's token, waits up to 20 s, and clears `TempAppCmdLine` when the launcher exits 0.
+
+It acts only on a change after the service started, never on a value left from earlier, and the value it
+clears itself wakes it to find nothing. Off with `MultiSeat:SteamStrandedLaunchRelayEnabled` = `false`,
+and idle unless `SteamIsolationEnabled` and `SteamShimEnabled` are on.
+
+Not covered: a plain `steam.exe` that becomes a master of its own because no isolated Steam is running
+(the watch above reports it), and a launch that arrives while no isolated Steam is up in the account.
 
 ## Not decided here
 

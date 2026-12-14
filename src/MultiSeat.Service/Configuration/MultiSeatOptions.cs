@@ -468,6 +468,14 @@ public sealed class MultiSeatOptions
     public bool SteamShimIncludeConsole { get; set; } = true;
 
     /// <summary>
+    /// With <see cref="SteamIsolationEnabled"/> and <see cref="SteamShimEnabled"/>, pick up a launch that a
+    /// plain <c>steam.exe</c> started by its path (Playnite does this) and hand it to the account's isolated
+    /// Steam. Such a process cannot find the isolated Steam, leaves its command where only a plain Steam
+    /// looks, and exits, so without this the game never starts (issue #150). See docs/design/steam-shim.md.
+    /// </summary>
+    public bool SteamStrandedLaunchRelayEnabled { get; set; } = true;
+
+    /// <summary>
     /// How long a supervised Steam launch may take to report that its hook is in place, in
     /// seconds. The wait holds the seat's lifecycle gate, so other operations on that seat queue
     /// behind it; a shorter value fails a stuck launch sooner, a longer one suits a slow host.

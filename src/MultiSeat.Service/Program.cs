@@ -363,6 +363,7 @@ builder.Services.AddSingleton<IEmulatorConfigSeeder, RetroArchConfigSeeder>();
 
 builder.Services.AddSingleton<MultiSeat.Service.SteamShim.SteamShimInstaller>();
 builder.Services.AddHostedService<MultiSeat.Service.SteamShim.UnisolatedSteamWatch>();
+builder.Services.AddHostedService<MultiSeat.Service.SteamShim.SteamStrandedLaunchRelay>();
 builder.Services.AddSingleton<SeatManager>();
 
 // ── Background workers ──────────────────────────────────────────────

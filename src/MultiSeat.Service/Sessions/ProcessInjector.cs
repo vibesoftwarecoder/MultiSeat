@@ -465,22 +465,34 @@ public sealed class ProcessInjector
     /// Used for short-lived helper processes that must run in the console session
     /// (e.g. --enum-displays, --set-display-hz) where the service needs the result.
     /// </summary>
-    public async Task<int> RunInConsoleSessionAsync(
+    public Task<int> RunInConsoleSessionAsync(
+        string exePath,
+        string? arguments,
+        int timeoutMs,
+        CancellationToken ct) =>
+        RunInSessionAsync(Kernel32.WTSGetActiveConsoleSessionId(), exePath, arguments, timeoutMs, ct);
+
+    /// <summary>
+    /// <see cref="RunInConsoleSessionAsync"/> for any session that has a logged-on user: runs the
+    /// executable with that user's token on their desktop, hidden, and waits for it to exit.
+    /// Returns the exit code, or -1 on timeout.
+    /// </summary>
+    public async Task<int> RunInSessionAsync(
+        uint sessionId,
         string exePath,
         string? arguments,
         int timeoutMs,
         CancellationToken ct)
     {
-        var consoleSessionId = Kernel32.WTSGetActiveConsoleSessionId();
         _logger.LogDebug(
-            "Running '{Exe}' in console session {Sid} (timeout {Ms}ms)",
-            exePath, consoleSessionId, timeoutMs);
+            "Running '{Exe}' in session {Sid} (timeout {Ms}ms)",
+            exePath, sessionId, timeoutMs);
 
-        if (!WtsApi.WTSQueryUserToken(consoleSessionId, out var userToken))
+        if (!WtsApi.WTSQueryUserToken(sessionId, out var userToken))
         {
             var err = Marshal.GetLastWin32Error();
             throw new Win32Exception(err,
-                $"WTSQueryUserToken failed for console session {consoleSessionId}");
+                $"WTSQueryUserToken failed for session {sessionId}");
         }
 
         using var token = new SafeTokenHandle(userToken);
@@ -514,7 +526,7 @@ public sealed class ProcessInjector
             {
                 var err = Marshal.GetLastWin32Error();
                 throw new Win32Exception(err,
-                    $"CreateProcessAsUser failed for '{exePath}' in console session: Win32 error {err}");
+                    $"CreateProcessAsUser failed for '{exePath}' in session {sessionId}: Win32 error {err}");
             }
 
             Kernel32.CloseHandle(pi.hThread);
