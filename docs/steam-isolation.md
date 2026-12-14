@@ -66,6 +66,11 @@ seat cannot both stay up. Set `MultiSeat:SteamShimEnabled` to `false` to turn it
 undone at the next service start. `MultiSeat.Service.exe --steam-shim-undo` undoes them at once and
 needs no running service. How it works, and what was measured: `docs/design/steam-shim.md`.
 
+A program that runs `steam.exe` by its path with a game on the command line (Playnite does) does not
+meet the shim, and its launch would be lost. With the shim on, `SteamStrandedLaunchRelay` picks that
+launch up and hands it to the account's isolated Steam; set `MultiSeat:SteamStrandedLaunchRelayEnabled`
+to `false` to turn that off.
+
 ## Isolation behavior and limits
 
 The hook creates an IPC name from the Windows session and user SID, replaces Steam's `-master_ipc_name_override` argument and `steam_master_ipc_name_override` environment entry, and separates browser `htmlcache` and `cef_log` paths. It redirects `TempAppPath`, `TempAppCmdLine` and, on Steam's machine-wide key only, `SteamPID` registry operations to the user's own `HKCU\Software\Valve\Steam`.

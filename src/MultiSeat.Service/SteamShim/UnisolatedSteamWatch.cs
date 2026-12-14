@@ -92,7 +92,7 @@ public sealed class UnisolatedSteamWatch : BackgroundService
         return reported;
     }
 
-    private static IEnumerable<SteamProcessInfo> ReadProcesses()
+    internal static IEnumerable<SteamProcessInfo> ReadProcesses()
     {
         foreach (var process in Process.GetProcessesByName("steam"))
         {
