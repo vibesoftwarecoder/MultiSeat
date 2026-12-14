@@ -126,8 +126,11 @@ path, so it never meets the shim. Measured on 2026-12-14 with an isolated consol
 5. Runs `MultiSeat.SteamLauncher.exe --steam <that Steam's steam.exe> --forward -- <the arguments>` in that
    session with that user's token, waits up to 20 s, and clears `TempAppCmdLine` when the launcher exits 0.
 
-It acts only on a change after the service started, never on a value left from earlier, and the value it
-clears itself wakes it to find nothing. Off with `MultiSeat:SteamStrandedLaunchRelayEnabled` = `false`,
+It acts only on a command that is new since it last looked, never on a value left from earlier. Steam's
+key holds many values and a write to any of them wakes the watch, so a line that was declined or failed and
+is still in the key is not run on an unrelated write (found on 2026-12-14, when a stale line from a manual
+test was replayed as Steam started). The same text written again is acted on only when a plain `steam.exe`
+has just run to write it. The value it clears itself wakes it to find nothing. Off with `MultiSeat:SteamStrandedLaunchRelayEnabled` = `false`,
 and idle unless `SteamIsolationEnabled` and `SteamShimEnabled` are on.
 
 Not covered: a plain `steam.exe` that becomes a master of its own because no isolated Steam is running
